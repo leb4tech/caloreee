@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>متتبع السعرات الحرارية الذكي</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- PWA Manifest and Theme -->
+    <link rel="manifest" id="manifest-link">
+    <meta name="theme-color" content="#10b981">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="سعراتي">
+    <link rel="apple-touch-icon" href="https://placehold.co/180x180/10b981/ffffff?text=Icon">
+
+    <style>
+        :root {
+            --primary-color: #10b981; /* Emerald 500 */
+            --primary-hover: #059669; /* Emerald 600 */
+        }
+        body {
+            font-family: 'Cairo', sans-serif;
+            scroll-behavior: smooth;
+            background-color: #f0fdfa;
+            background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23a7f3d0' fill-opacity='0.2'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #a7f3d0; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6ee7b7; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+        @keyframes scaleIn { from { transform: scale(0.95) translateY(-20px); opacity: 0; } to { transform: scale(1) translateY(0); opacity: 1; } }
+        @keyframes scaleOut { from { transform: scale(1) translateY(0); opacity: 1; } to { transform: scale(0.95) translateY(-20px); opacity: 0; } }
+        @keyframes slideInUp { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        .modal-overlay {
+            transition: opacity 0.3s ease-in-out;
+        }
+        .modal-content {
+            transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+        }
+
+        .modal-overlay.open { animation: fadeIn 0.3s forwards; }
+        .modal-overlay.closed { animation: fadeOut 0.3s forwards; }
+        .modal-content.open { animation: scaleIn 0.3s forwards cubic-bezier(0.16, 1, 0.3, 1); }
+        .modal-content.closed { animation: scaleOut 0.3s forwards cubic-bezier(0.16, 1, 0.3, 1); }
+        .meal-item-added { animation: slideInUp 0.4s forwards ease-out; }
+
+        .loader {
+            border-top-color: var(--primary-color);
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .calendar-day { transition: all 0.2s ease-in-out; }
+        .calendar-day:hover:not(.disabled) { background-color: #ccfbf1; transform: scale(1.05); }
+        .has-data { position: relative; }
+        .has-data::after {
+            content: '';
+            position: absolute;
+            bottom: 4px; left: 50%;
+            transform: translateX(-50%);
+            width: 6px; height: 6px;
+            border-radius: 50%;
+            background-color: var(--primary-color);
+        }
+        #toast {
+            transition: transform 0.5s ease-in-out, opacity 0.5s ease-in-out;
+        }
+        .main-button {
+            transition: all 0.2s ease-in-out;
+        }
+        .main-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- Onboarding Modal -->
+    <div id="onboarding-modal" class="modal-overlay fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-50 hidden">
+        <div class="modal-content bg-white w-full max-w-md p-8 rounded-2xl shadow-2xl" data-lang-select="ar">
+            <div class="text-center mb-6">
+                <p class="font-semibold text-gray-700 mb-2">Choose your language / اختر لغتك</p>
+                <div class="inline-flex rounded-lg shadow-sm" role="group">
+                    <button type="button" id="lang-btn-en" class="px-6 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 focus:z-10 focus:ring-2 focus:ring-emerald-500">
+                        English
+                    </button>
+                    <button type="button" id="lang-btn-ar" class="px-6 py-2 text-sm font-medium text-white bg-emerald-600 border border-gray-200 rounded-r-lg hover:bg-emerald-700 focus:z-10 focus:ring-2 focus:ring-emerald-500">
+                        العربية
+                    </button>
+                </div>
+            </div>
+            <h2 class="text-3xl font-bold text-center bg-clip-text text-transparent bg-gradient-to-r from-emerald-500 to-teal-500 mb-2" data-lang="welcomeTitle">مرحباً بك!</h2>
+            <p class="text-center text-gray-600 mb-6" data-lang="welcomeSubtitle">لنقم بإعداد ملفك الشخصي لتقدير احتياجك اليومي.</p>
+            <form id="onboarding-form">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <input type="text" id="onboarding-name" placeholder="الاسم" class="p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent" required data-lang-placeholder="namePlaceholder">
+                    <input type="number" id="onboarding-age" placeholder="العمر" class="p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent" required data-lang-placeholder="agePlaceholder">
+                </div>
+                <div class="mb-4">
+                    <select id="onboarding-gender" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent" required>
+                        <option value="" disabled selected data-lang="selectGender">اختر الجنس</option>
+                        <option value="male" data-lang="male">ذكر</option>
+                        <option value="female" data-lang="female">أنثى</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                    <input type="number" id="onboarding-height" placeholder="الطول (سم)" class="p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent" required data-lang-placeholder="heightPlaceholder">
+                    <input type="number" id="onboarding-weight" placeholder="الوزن (كغ)" class="p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-400 focus:border-transparent" required data-lang-placeholder="weightPlaceholder">
+                </div>
+                <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-lg transition-transform transform hover:scale-105" data-lang="getStarted">لنبدأ!</button>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Main App Container -->
+    <div id="app-container" class="container mx-auto p-4 max-w-4xl opacity-0 transition-opacity duration-500">
+        <header class="text-center my-8 relative">
+            <h1 class="text-4xl md:text-5xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-emerald-500 to-teal-500" data-lang="mainTitle">متتبع السعرات الحرارية الذكي</h1>
+            <p class="text-gray-600 mt-2" data-lang="mainSubtitle">راقب نظامك الغذائي بسهولة ودقة</p>
+            <button id="open-settings-btn" class="absolute top-0 right-0 text-2xl text-gray-400 hover:text-emerald-600 transition-colors">
+                <i class="fas fa-cog"></i>
+            </button>
+        </header>
+
+        <!-- Daily Goal and Summary Section -->
+        <section id="summary" class="bg-white p-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.05)] mb-8">
+            <h2 class="text-xl font-bold text-center mb-4" data-lang="dailySummary">ملخص يوم: <span id="current-date-display" class="text-emerald-600"></span></h2>
+            <div class="flex flex-col md:flex-row justify-between items-center gap-6">
+                <div class="w-full md:w-auto">
+                    <label for="daily-goal" class="block text-lg font-semibold text-gray-700 mb-2" data-lang="dailyGoalLabel">هدفي اليومي:</label>
+                    <div class="flex items-center gap-2">
+                        <input type="number" id="daily-goal" class="w-full md:w-48 p-2 border border-gray-300 rounded-lg text-center focus:ring-2 focus:ring-emerald-400 focus:border-transparent" value="2000">
+                        <button id="set-goal-btn" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg transition-all transform hover:scale-105" data-lang="setBtn">تحديد</button>
+                    </div>
+                </div>
+                <div class="w-full flex-1">
+                    <h3 class="text-lg font-semibold mb-2 text-center" data-lang="caloriesSummary">ملخص السعرات</h3>
+                    <div class="w-full bg-gray-200 rounded-full h-8 overflow-hidden relative">
+                        <div id="progress-bar" class="bg-gradient-to-r from-green-400 to-emerald-500 h-8 text-center text-white font-bold leading-8 transition-all duration-500" style="width: 0%;"></div>
+                        <span id="progress-text" class="absolute inset-0 flex items-center justify-center text-sm font-semibold text-gray-800"></span>
+                    </div>
+                    <div class="flex justify-between text-sm mt-2 font-semibold text-gray-600">
+                        <span data-lang="goal">الهدف: <span id="goal-value">2000</span></span>
+                        <span data-lang="remaining">المتبقي: <span id="remaining-value">2000</span></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- History and Export Section -->
+        <section class="bg-transparent p-6 rounded-2xl mb-8 flex flex-col md:flex-row justify-center items-center gap-4 flex-wrap">
+            <button id="open-calendar-btn" class="main-button bg-white text-indigo-600 font-bold py-3 px-6 rounded-lg shadow-[0_4px_15px_rgba(0,0,0,0.05)] flex items-center gap-2" data-lang="viewHistory"><i class="fas fa-calendar-alt"></i> عرض السجل اليومي</button>
+            <button id="open-search-btn" class="main-button bg-white text-sky-600 font-bold py-3 px-6 rounded-lg shadow-[0_4px_15px_rgba(0,0,0,0.05)] flex items-center gap-2" data-lang="searchMeals"><i class="fas fa-search"></i> بحث في الوجبات</button>
+            <button id="open-export-btn" class="main-button bg-white text-purple-600 font-bold py-3 px-6 rounded-lg shadow-[0_4px_15px_rgba(0,0,0,0.05)] flex items-center gap-2" data-lang="exportData"><i class="fas fa-file-export"></i> تصدير البيانات</button>
+        </section>
+
+        <!-- Meals Section -->
+        <main class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div id="breakfast-card" class="meal-card bg-white p-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.05)]">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 text-emerald-700" data-lang="breakfast">🍳 الفطور</h2>
+                <ul id="breakfast-list" class="space-y-2 mb-4 h-32 overflow-y-auto"></ul>
+                <p class="font-bold text-lg mb-4" data-lang="total">المجموع: <span id="breakfast-total">0</span> <span data-lang="caloriesUnit">سعرة حرارية</span></p>
+                <button class="add-camera-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-transform transform hover:scale-105" data-meal="breakfast" data-lang="addWithImage"><i class="fas fa-camera"></i> إضافة بالصورة</button>
+            </div>
+            <div id="lunch-card" class="meal-card bg-white p-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.05)]">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 text-emerald-700" data-lang="lunch">🥗 الغداء</h2>
+                <ul id="lunch-list" class="space-y-2 mb-4 h-32 overflow-y-auto"></ul>
+                <p class="font-bold text-lg mb-4" data-lang="total">المجموع: <span id="lunch-total">0</span> <span data-lang="caloriesUnit">سعرة حرارية</span></p>
+                <button class="add-camera-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-transform transform hover:scale-105" data-meal="lunch" data-lang="addWithImage"><i class="fas fa-camera"></i> إضافة بالصورة</button>
+            </div>
+            <div id="dinner-card" class="meal-card bg-white p-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.05)]">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 text-emerald-700" data-lang="dinner">🍲 العشاء</h2>
+                <ul id="dinner-list" class="space-y-2 mb-4 h-32 overflow-y-auto"></ul>
+                <p class="font-bold text-lg mb-4" data-lang="total">المجموع: <span id="dinner-total">0</span> <span data-lang="caloriesUnit">سعرة حرارية</span></p>
+                <button class="add-camera-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-transform transform hover:scale-105" data-meal="dinner" data-lang="addWithImage"><i class="fas fa-camera"></i> إضافة بالصورة</button>
+            </div>
+            <div id="snacks-card" class="meal-card bg-white p-6 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.05)]">
+                <h2 class="text-2xl font-bold mb-4 border-b pb-2 text-emerald-700" data-lang="snacks">🍎 سناك</h2>
+                <ul id="snacks-list" class="space-y-2 mb-4 h-32 overflow-y-auto"></ul>
+                <p class="font-bold text-lg mb-4" data-lang="total">المجموع: <span id="snacks-total">0</span> <span data-lang="caloriesUnit">سعرة حرارية</span></p>
+                <button class="add-camera-btn w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-transform transform hover:scale-105" data-meal="snacks" data-lang="addWithImage"><i class="fas fa-camera"></i> إضافة بالصورة</button>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modals -->
+    <div id="search-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-30">
+        <div class="modal-content bg-white w-full max-w-lg p-6 rounded-2xl shadow-lg flex flex-col" style="height: 80vh;">
+            <h3 class="text-2xl font-bold mb-4" data-lang="searchMealsTitle">البحث في الوجبات السابقة</h3>
+            <input type="search" id="search-input" class="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-emerald-400 focus:border-transparent" data-lang-placeholder="searchPlaceholder" placeholder="اكتب اسم وجبة للبحث...">
+            <div id="search-results-container" class="flex-grow overflow-y-auto">
+                <p id="search-status" class="text-center text-gray-500 py-8" data-lang="typeToSearch">ابدأ بالكتابة للبحث في آخر 90 يومًا.</p>
+                <ul id="search-results-list" class="space-y-2"></ul>
+            </div>
+             <div class="flex justify-end mt-4">
+                <button id="close-search-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg">إغلاق</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="camera-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-30">
+        <div class="modal-content bg-white w-full max-w-md p-6 rounded-2xl shadow-lg">
+            <h3 class="text-2xl font-bold mb-4" data-lang="addMealImageTitle">إضافة وجبة بالصورة</h3>
+            <form id="camera-form">
+                <input type="hidden" id="camera-meal-type">
+                <input type="file" id="image-upload" accept="image/*" class="hidden">
+                <div id="camera-options" class="mb-4 space-y-3">
+                     <p class="font-semibold text-center" data-lang="chooseAddMethod">اختر طريقة الإضافة:</p>
+                     <button type="button" id="capture-btn" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="capturePhoto"><i class="fas fa-camera-retro"></i> التقاط صورة بالكاميرا</button>
+                     <button type="button" id="upload-btn" class="w-full bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="uploadPhoto"><i class="fas fa-upload"></i> رفع صورة من الجهاز</button>
+                </div>
+                <div id="image-preview-container" class="mb-4 hidden text-center">
+                    <img id="image-preview" src="" alt="معاينة الصورة" class="max-h-48 mx-auto rounded-lg">
+                </div>
+                <div id="loader" class="hidden my-4 flex justify-center items-center">
+                    <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12"></div>
+                    <p class="ml-3" data-lang="analyzing">جاري تحليل الصورة...</p>
+                </div>
+                 <div id="ai-result" class="hidden">
+                    <div class="mb-4">
+                        <label for="ai-food-name" class="block mb-2 font-semibold" data-lang="estimatedMealName">اسم الوجبة المقدر:</label>
+                        <input type="text" id="ai-food-name" class="w-full p-2 border rounded-lg bg-gray-100">
+                    </div>
+                    <div class="mb-6">
+                        <label for="ai-calories" class="block mb-2 font-semibold" data-lang="estimatedCalories">السعرات الحرارية المقدرة:</label>
+                        <input type="number" id="ai-calories" class="w-full p-2 border rounded-lg bg-gray-100">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-3 mt-4">
+                    <button type="button" id="cancel-camera-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg">إلغاء</button>
+                    <button type="submit" id="add-from-camera-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg disabled:bg-gray-400" disabled data-lang="addMealBtn">إضافة الوجبة</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <div id="calendar-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-30">
+        <div class="modal-content bg-white w-full max-w-lg p-6 rounded-2xl shadow-lg">
+            <div class="flex justify-between items-center mb-4">
+                <button id="prev-month-btn" class="text-2xl p-2 rounded-full hover:bg-gray-200">⟨</button>
+                <h3 id="calendar-header" class="text-xl font-bold"></h3>
+                <button id="next-month-btn" class="text-2xl p-2 rounded-full hover:bg-gray-200">⟩</button>
+            </div>
+            <div id="calendar-grid" class="grid grid-cols-7 gap-1 text-center"></div>
+             <div class="flex justify-end mt-4">
+                <button id="close-calendar-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg" data-lang="closeBtn">إغلاق</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="export-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-30">
+        <div class="modal-content bg-white w-full max-w-sm p-6 rounded-2xl shadow-lg">
+            <h3 class="text-2xl font-bold mb-6 text-center" data-lang="exportOptions">خيارات التصدير</h3>
+            <div class="space-y-4">
+                 <h4 class="text-lg font-semibold text-center text-gray-700 border-b pb-2" data-lang="todayReport">تقرير اليوم الحالي</h4>
+                 <button id="export-today-text-btn" class="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="copyTodayMeals"><i class="fas fa-copy"></i> نسخ وجبات اليوم</button>
+
+                 <h4 class="text-lg font-semibold text-center text-gray-700 border-b pb-2 pt-4" data-lang="monthReport">تقرير الشهر الحالي</h4>
+                 <button id="export-text-btn" class="w-full bg-sky-500 hover:bg-sky-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="copyMonthReport"><i class="fas fa-file-alt"></i> نسخ التقرير كنص</button>
+                 <button id="export-ics-btn" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="saveToCalendar"><i class="fas fa-calendar-plus"></i> حفظ في التقويم (ICS)</button>
+                 <button id="export-image-btn" class="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 main-button" data-lang="downloadAsImage"><i class="fas fa-image"></i> تحميل كصورة</button>
+            </div>
+            <div class="flex justify-end mt-6">
+                <button id="close-export-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg" data-lang="closeBtn">إغلاق</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="settings-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 hidden z-40">
+        <div class="modal-content bg-white w-full max-w-md p-6 rounded-2xl shadow-lg">
+            <h3 class="text-2xl font-bold mb-6 text-center" data-lang="settings">الإعدادات</h3>
+            <div class="space-y-4">
+                 <div class="flex items-center justify-between">
+                    <label for="language-switch" class="text-lg font-semibold" data-lang="language">اللغة</label>
+                    <div class="flex items-center gap-2">
+                        <span class="text-gray-600">العربية</span>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="language-switch" value="" class="sr-only peer">
+                            <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                        </label>
+                        <span class="text-gray-600">English</span>
+                    </div>
+                </div>
+                 <button id="delete-account-btn" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-lg transition-colors mt-6 flex items-center justify-center gap-2 main-button" data-lang="deleteAccount"><i class="fas fa-trash-alt"></i> حذف الحساب</button>
+            </div>
+            <div class="flex justify-end mt-6">
+                <button id="close-settings-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-4 rounded-lg" data-lang="closeBtn">إغلاق</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="confirm-delete-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center p-4 hidden z-50">
+        <div class="modal-content bg-white w-full max-w-sm p-6 rounded-2xl shadow-lg">
+             <h3 class="text-xl font-bold mb-4 text-center" data-lang="confirmDeleteTitle">تأكيد الحذف</h3>
+             <p class="text-center text-gray-600 mb-6" data-lang="confirmDeleteMsg">هل أنت متأكد؟ سيتم حذف جميع بياناتك نهائياً ولا يمكن التراجع عن هذا الإجراء.</p>
+             <div class="flex justify-center gap-4">
+                 <button id="cancel-delete-btn" class="bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold py-2 px-6 rounded-lg">إلغاء</button>
+                 <button id="confirm-delete-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-6 rounded-lg">حذف</button>
+             </div>
+        </div>
+    </div>
+
+    <canvas id="export-canvas" class="hidden"></canvas>
+
+    <div id="toast" class="fixed bottom-0 right-0 m-8 p-4 bg-gray-800 text-white rounded-lg shadow-lg opacity-0 transform translate-y-16">
+        تم نسخ التقرير بنجاح!
+    </div>
+
+    <!-- External JS -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, query, where, getDocs, documentId, deleteDoc, writeBatch, limit, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "AI...", authDomain: "...", projectId: "...", ...{}};
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-calorie-tracker-app';
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        let userId = null;
+
+        let state = {
+            selectedDate: getTodaysDateString(),
+            dailyGoal: 2000,
+            meals: { breakfast: [], lunch: [], dinner: [], snacks: [] },
+            profile: null
+        };
+        let calendarState = {
+            date: new Date(),
+            daysWithData: new Set()
+        };
+        let debounceTimer;
+
+        const ui = {
+            onboardingModal: document.getElementById('onboarding-modal'),
+            onboardingForm: document.getElementById('onboarding-form'),
+            langBtnAr: document.getElementById('lang-btn-ar'),
+            langBtnEn: document.getElementById('lang-btn-en'),
+            appContainer: document.getElementById('app-container'),
+            dailyGoalInput: document.getElementById('daily-goal'),
+            setGoalBtn: document.getElementById('set-goal-btn'),
+            goalValue: document.getElementById('goal-value'),
+            remainingValue: document.getElementById('remaining-value'),
+            progressBar: document.getElementById('progress-bar'),
+            progressText: document.getElementById('progress-text'),
+            currentDateDisplay: document.getElementById('current-date-display'),
+            mealLists: {
+                breakfast: document.getElementById('breakfast-list'), lunch: document.getElementById('lunch-list'),
+                dinner: document.getElementById('dinner-list'), snacks: document.getElementById('snacks-list'),
+            },
+            mealTotals: {
+                breakfast: document.getElementById('breakfast-total'), lunch: document.getElementById('lunch-total'),
+                dinner: document.getElementById('dinner-total'), snacks: document.getElementById('snacks-total'),
+            },
+            cameraModal: document.getElementById('camera-modal'),
+            cameraForm: document.getElementById('camera-form'),
+            cancelCameraBtn: document.getElementById('cancel-camera-btn'),
+            imageUpload: document.getElementById('image-upload'),
+            imagePreviewContainer: document.getElementById('image-preview-container'),
+            imagePreview: document.getElementById('image-preview'),
+            loader: document.getElementById('loader'),
+            aiResult: document.getElementById('ai-result'),
+            addFromCameraBtn: document.getElementById('add-from-camera-btn'),
+            captureBtn: document.getElementById('capture-btn'),
+            uploadBtn: document.getElementById('upload-btn'),
+            cameraOptions: document.getElementById('camera-options'),
+            openCalendarBtn: document.getElementById('open-calendar-btn'),
+            calendarModal: document.getElementById('calendar-modal'),
+            closeCalendarBtn: document.getElementById('close-calendar-btn'),
+            calendarHeader: document.getElementById('calendar-header'),
+            calendarGrid: document.getElementById('calendar-grid'),
+            prevMonthBtn: document.getElementById('prev-month-btn'),
+            nextMonthBtn: document.getElementById('next-month-btn'),
+            openExportBtn: document.getElementById('open-export-btn'),
+            exportModal: document.getElementById('export-modal'),
+            closeExportBtn: document.getElementById('close-export-btn'),
+            exportTodayTextBtn: document.getElementById('export-today-text-btn'),
+            exportTextBtn: document.getElementById('export-text-btn'),
+            exportIcsBtn: document.getElementById('export-ics-btn'),
+            exportImageBtn: document.getElementById('export-image-btn'),
+            toast: document.getElementById('toast'),
+            exportCanvas: document.getElementById('export-canvas'),
+            openSettingsBtn: document.getElementById('open-settings-btn'),
+            settingsModal: document.getElementById('settings-modal'),
+            closeSettingsBtn: document.getElementById('close-settings-btn'),
+            languageSwitch: document.getElementById('language-switch'),
+            deleteAccountBtn: document.getElementById('delete-account-btn'),
+            confirmDeleteModal: document.getElementById('confirm-delete-modal'),
+            cancelDeleteBtn: document.getElementById('cancel-delete-btn'),
+            confirmDeleteBtn: document.getElementById('confirm-delete-btn'),
+            openSearchBtn: document.getElementById('open-search-btn'),
+            searchModal: document.getElementById('search-modal'),
+            searchInput: document.getElementById('search-input'),
+            searchResultsList: document.getElementById('search-results-list'),
+            searchStatus: document.getElementById('search-status'),
+            closeSearchBtn: document.getElementById('close-search-btn'),
+        };
+
+        const translations = {}; 
+
+        function setLanguage(lang) {
+            document.documentElement.lang = lang;
+            document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+            ui.languageSwitch.checked = lang === 'en';
+
+            document.querySelectorAll('[data-lang]').forEach(el => {
+                const key = el.getAttribute('data-lang');
+                if (translations[lang] && translations[lang][key]) {
+                     if (el.dataset.lang === 'goal' || el.dataset.lang === 'remaining' || el.dataset.lang === 'total' || el.dataset.lang === 'dailySummary') {
+                        const originalHTML = el.innerHTML;
+                        const textKey = translations[lang][key];
+                        const textNode = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE);
+                        if(textNode) {
+                            textNode.textContent = textKey.includes(':') ? textKey : textKey + ' ';
+                        }
+                    } else {
+                        // Check for child icon
+                        const icon = el.querySelector('i');
+                        el.textContent = translations[lang][key];
+                        if(icon) el.prepend(icon, ' ');
+                    }
+                }
+            });
+
+             document.querySelectorAll('[data-lang-placeholder]').forEach(el => {
+                const key = el.getAttribute('data-lang-placeholder');
+                 if (translations[lang] && translations[lang][key]) {
+                    el.placeholder = translations[lang][key];
+                }
+            });
+            
+            renderCalendar();
+            render();
+        }
+
+        function setOnboardingLanguage(lang) {
+            const modal = ui.onboardingModal;
+            modal.setAttribute('data-lang-select', lang);
+
+            if (lang === 'ar') {
+                ui.langBtnAr.classList.remove('bg-white', 'text-gray-900', 'hover:bg-gray-100');
+                ui.langBtnAr.classList.add('bg-emerald-600', 'text-white', 'hover:bg-emerald-700');
+                ui.langBtnEn.classList.remove('bg-emerald-600', 'text-white', 'hover:bg-emerald-700');
+                ui.langBtnEn.classList.add('bg-white', 'text-gray-900', 'hover:bg-gray-100');
+            } else { 
+                ui.langBtnEn.classList.remove('bg-white', 'text-gray-900', 'hover:bg-gray-100');
+                ui.langBtnEn.classList.add('bg-emerald-600', 'text-white', 'hover:bg-emerald-700');
+                ui.langBtnAr.classList.remove('bg-emerald-600', 'text-white', 'hover:bg-emerald-700');
+                ui.langBtnAr.classList.add('bg-white', 'text-gray-900', 'hover:bg-gray-100');
+            }
+
+            modal.querySelectorAll('[data-lang]').forEach(el => {
+                const key = el.getAttribute('data-lang');
+                if (translations[lang] && translations[lang][key]) {
+                    el.textContent = translations[lang][key];
+                }
+            });
+            modal.querySelectorAll('[data-lang-placeholder]').forEach(el => {
+                const key = el.getAttribute('data-lang-placeholder');
+                if (translations[lang] && translations[lang][key]) {
+                    el.placeholder = translations[lang][key];
+                }
+            });
+        }
+
+
+        async function checkUserProfile() {
+            if (!userId) return;
+            const profileRef = doc(db, `artifacts/${appId}/users/${userId}/profile/info`);
+            const docSnap = await getDoc(profileRef);
+
+            if (docSnap.exists()) {
+                state.profile = docSnap.data();
+                openModal(ui.onboardingModal, null, true); // Hide without animation
+                ui.appContainer.classList.remove('opacity-0');
+                setLanguage(state.profile.language || 'ar');
+                await loadDataForDate(getTodaysDateString());
+            } else {
+                openModal(ui.onboardingModal);
+                setOnboardingLanguage('ar');
+                ui.appContainer.classList.add('opacity-0');
+            }
+        }
+        
+        function handleOnboarding(e) {
+            e.preventDefault();
+            const name = document.getElementById('onboarding-name').value;
+            const age = parseInt(document.getElementById('onboarding-age').value);
+            const gender = document.getElementById('onboarding-gender').value;
+            const height = parseInt(document.getElementById('onboarding-height').value);
+            const weight = parseInt(document.getElementById('onboarding-weight').value);
+            const selectedLang = ui.onboardingModal.getAttribute('data-lang-select') || 'ar';
+
+            if (name && age > 0 && gender && height > 0 && weight > 0) {
+                let bmr;
+                if (gender === 'male') {
+                    bmr = 10 * weight + 6.25 * height - 5 * age + 5;
+                } else { 
+                    bmr = 10 * weight + 6.25 * height - 5 * age - 161;
+                }
+                const estimatedCalories = Math.round(bmr * 1.2); 
+
+                const profileData = { name, age, gender, height, weight, language: selectedLang };
+                const profileRef = doc(db, `artifacts/${appId}/users/${userId}/profile/info`);
+                setDoc(profileRef, profileData)
+                    .then(() => {
+                        state.profile = profileData;
+                        state.dailyGoal = estimatedCalories;
+                        saveData();
+                        closeModal(ui.onboardingModal);
+                        ui.appContainer.classList.remove('opacity-0');
+                        checkUserProfile();
+                    })
+                    .catch(e => console.error("Error saving profile", e));
+            }
+        }
+        
+        async function deleteAccount() {
+            if (!userId) return;
+            try {
+                const calorieCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/calorie-tracker`);
+                const querySnapshot = await getDocs(calorieCollectionRef);
+                const batch = writeBatch(db);
+                querySnapshot.forEach(doc => {
+                    batch.delete(doc.ref);
+                });
+                await batch.commit();
+                const profileRef = doc(db, `artifacts/${appId}/users/${userId}/profile/info`);
+                await deleteDoc(profileRef);
+                alert(translations[state.profile.language || 'ar'].deleteSuccess);
+                window.location.reload();
+            } catch (error) {
+                console.error("Error deleting account data:", error);
+                 alert(translations[state.profile.language || 'ar'].deleteError);
+            }
+        }
+        
+        async function performMealSearch(searchTerm) {
+            const lang = state.profile.language || 'ar';
+            if (!userId || searchTerm.length < 2) {
+                ui.searchResultsList.innerHTML = '';
+                ui.searchStatus.textContent = translations[lang].typeToSearch;
+                ui.searchStatus.classList.remove('hidden');
+                return;
+            }
+
+            ui.searchStatus.textContent = translations[lang].searching;
+            ui.searchStatus.classList.remove('hidden');
+            ui.searchResultsList.innerHTML = '';
+
+            try {
+                const ninetyDaysAgo = new Date();
+                ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+                const startDate = ninetyDaysAgo.toISOString().split('T')[0];
+
+                const q = query(
+                    collection(db, `artifacts/${appId}/users/${userId}/calorie-tracker`),
+                    where(documentId(), '>=', startDate)
+                );
+                
+                const querySnapshot = await getDocs(q);
+                let results = [];
+                querySnapshot.forEach(doc => {
+                    const data = doc.data();
+                    const date = doc.id;
+                    for (const mealType in data.meals) {
+                        data.meals[mealType].forEach(item => {
+                            if (item.name.toLowerCase().includes(searchTerm.toLowerCase())) {
+                                results.push({ ...item, date: date });
+                            }
+                        });
+                    }
+                });
+
+                if (results.length === 0) {
+                    ui.searchStatus.textContent = translations[lang].noResultsFound;
+                } else {
+                    ui.searchStatus.classList.add('hidden');
+                    results.sort((a, b) => b.date.localeCompare(a.date));
+                    results.forEach(item => {
+                        const li = document.createElement('li');
+                        li.className = 'p-3 bg-gray-100 rounded-lg flex justify-between items-center';
+                        const formattedDate = new Date(item.date + 'T00:00:00').toLocaleDateString(`${lang}-EG`, { month: 'short', day: 'numeric' });
+                        li.innerHTML = `
+                            <div>
+                                <p class="font-semibold">${item.name}</p>
+                                <p class="text-sm text-gray-500">${formattedDate}</p>
+                            </div>
+                            <span class="font-bold text-emerald-600">${item.calories} ${translations[lang].caloriesUnitShort}</span>
+                        `;
+                        ui.searchResultsList.appendChild(li);
+                    });
+                }
+            } catch (error) {
+                console.error("Error searching meals:", error);
+                ui.searchStatus.textContent = translations[lang].searchError;
+            }
+        }
+
+        function setupEventListeners() {
+            ui.onboardingForm.addEventListener('submit', handleOnboarding);
+            ui.langBtnAr.addEventListener('click', () => setOnboardingLanguage('ar'));
+            ui.langBtnEn.addEventListener('click', () => setOnboardingLanguage('en'));
+            ui.setGoalBtn.addEventListener('click', () => {
+                 const newGoal = parseInt(ui.dailyGoalInput.value);
+                if (!isNaN(newGoal) && newGoal > 0) {
+                    state.dailyGoal = newGoal;
+                    render();
+                    saveData();
+                }
+            });
+            document.querySelectorAll('.add-camera-btn').forEach(btn => {
+                 btn.addEventListener('click', (e) => openModal(ui.cameraModal, e.target.dataset.meal));
+            });
+            ui.cancelCameraBtn.addEventListener('click', () => closeModal(ui.cameraModal));
+            ui.cameraForm.addEventListener('submit', handleCameraAdd);
+            document.body.addEventListener('click', function(event) {
+                 if (event.target.classList.contains('delete-item-btn')) {
+                    const mealType = event.target.dataset.meal;
+                    const index = parseInt(event.target.dataset.index);
+                    deleteMealItem(mealType, index);
+                }
+            });
+            ui.captureBtn.addEventListener('click', () => {
+                ui.imageUpload.setAttribute('capture', 'environment');
+                ui.imageUpload.click();
+            });
+            ui.uploadBtn.addEventListener('click', () => {
+                ui.imageUpload.removeAttribute('capture');
+                ui.imageUpload.click();
+            });
+            ui.imageUpload.addEventListener('change', handleImageSelection);
+            ui.openCalendarBtn.addEventListener('click', () => {
+                calendarState.date = new Date(state.selectedDate);
+                renderCalendar();
+                openModal(ui.calendarModal);
+            });
+            ui.closeCalendarBtn.addEventListener('click', () => closeModal(ui.calendarModal));
+            ui.prevMonthBtn.addEventListener('click', () => {
+                calendarState.date.setMonth(calendarState.date.getMonth() - 1);
+                renderCalendar();
+            });
+            ui.nextMonthBtn.addEventListener('click', () => {
+                calendarState.date.setMonth(calendarState.date.getMonth() + 1);
+                renderCalendar();
+            });
+            ui.calendarGrid.addEventListener('click', (e) => {
+                 if (e.target.dataset.date) {
+                    const selected = e.target.dataset.date;
+                    state.selectedDate = selected;
+                    loadDataForDate(selected);
+                    closeModal(ui.calendarModal);
+                }
+            });
+            ui.openExportBtn.addEventListener('click', () => openModal(ui.exportModal));
+            ui.closeExportBtn.addEventListener('click', () => closeModal(ui.exportModal));
+            ui.exportTodayTextBtn.addEventListener('click', exportTodayAsText);
+            ui.exportTextBtn.addEventListener('click', exportAsText);
+            ui.exportIcsBtn.addEventListener('click', exportAsICS);
+            ui.exportImageBtn.addEventListener('click', exportAsImage);
+            
+            ui.openSettingsBtn.addEventListener('click', () => openModal(ui.settingsModal));
+            ui.closeSettingsBtn.addEventListener('click', () => closeModal(ui.settingsModal));
+            ui.languageSwitch.addEventListener('change', async (e) => {
+                const newLang = e.target.checked ? 'en' : 'ar';
+                if (state.profile) {
+                    state.profile.language = newLang;
+                    const profileRef = doc(db, `artifacts/${appId}/users/${userId}/profile/info`);
+                    await setDoc(profileRef, state.profile);
+                    setLanguage(newLang);
+                }
+            });
+            ui.deleteAccountBtn.addEventListener('click', () => {
+                closeModal(ui.settingsModal);
+                openModal(ui.confirmDeleteModal);
+            });
+            ui.cancelDeleteBtn.addEventListener('click', () => closeModal(ui.confirmDeleteModal));
+            ui.confirmDeleteBtn.addEventListener('click', () => {
+                closeModal(ui.confirmDeleteModal);
+                deleteAccount();
+            });
+            // Search Modal Listeners
+            ui.openSearchBtn.addEventListener('click', () => openModal(ui.searchModal));
+            ui.closeSearchBtn.addEventListener('click', () => closeModal(ui.searchModal));
+            ui.searchInput.addEventListener('input', (e) => {
+                clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(() => {
+                    performMealSearch(e.target.value);
+                }, 300);
+            });
+        }
+        
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid;
+                await checkUserProfile();
+            } else {
+                 try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                       await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                       await signInAnonymously(auth);
+                    }
+                } catch (error) {
+                    console.error("Authentication failed: ", error);
+                }
+            }
+        });
+        function render() {
+            const lang = state.profile?.language || 'ar';
+            ui.currentDateDisplay.textContent = new Date(state.selectedDate + 'T00:00:00').toLocaleDateString(`${lang}-EG`, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+            const totalCalories = Object.values(state.meals).flat().reduce((sum, item) => sum + item.calories, 0);
+            const remaining = state.dailyGoal - totalCalories;
+            const progress = totalCalories > 0 ? Math.min((totalCalories / state.dailyGoal) * 100, 100) : 0;
+            ui.dailyGoalInput.value = state.dailyGoal;
+            ui.goalValue.textContent = state.dailyGoal;
+            ui.remainingValue.textContent = remaining >= 0 ? remaining : 0;
+            ui.progressBar.style.width = `${progress}%`;
+            ui.progressText.textContent = `${totalCalories} / ${state.dailyGoal} ${translations[lang].caloriesUnitShort}`;
+            if (totalCalories > state.dailyGoal) {
+                 ui.progressBar.classList.remove('from-green-400', 'to-emerald-500');
+                 ui.progressBar.classList.add('from-red-500', 'to-orange-500');
+            } else {
+                 ui.progressBar.classList.add('from-green-400', 'to-emerald-500');
+                 ui.progressBar.classList.remove('from-red-500', 'to-orange-500');
+            }
+            for (const mealType in state.meals) {
+                const listEl = ui.mealLists[mealType];
+                const totalEl = ui.mealTotals[mealType];
+                listEl.innerHTML = '';
+                let mealTotal = 0;
+                state.meals[mealType].forEach((item, index) => {
+                    const li = document.createElement('li');
+                    li.className = 'flex justify-between items-center bg-gray-100 p-2 rounded-lg meal-item-added';
+                    li.innerHTML = `
+                        <span>${item.name}</span>
+                        <div class="flex items-center gap-2">
+                           <span class="font-semibold text-emerald-600">${item.calories} ${translations[lang].caloriesUnitShort}</span>
+                           <button class="delete-item-btn text-red-500 hover:text-red-700 font-bold" data-meal="${mealType}" data-index="${index}">×</button>
+                        </div>
+                    `;
+                    listEl.appendChild(li);
+                    mealTotal += item.calories;
+                });
+                totalEl.textContent = mealTotal;
+            }
+        }
+        function getTodaysDateString() { return new Date().toISOString().split('T')[0]; }
+        async function loadDataForDate(dateString) { if (!userId) return; const docRef = doc(db, `artifacts/${appId}/users/${userId}/calorie-tracker`, dateString); const docSnap = await getDoc(docRef); if (docSnap.exists()) { state = { ...state, ...docSnap.data() }; } else { const initialGoal = state.profile ? state.dailyGoal : 2000; state = { ...state, selectedDate: dateString, dailyGoal: initialGoal, meals: { breakfast: [], lunch: [], dinner: [], snacks: [] } }; } render(); }
+        async function saveData() { if (!userId) return; const docRef = doc(db, `artifacts/${appId}/users/${userId}/calorie-tracker`, state.selectedDate); try { const { profile, ...dataToSave } = state; await setDoc(docRef, dataToSave); } catch (error) { console.error("Error saving data: ", error); } }
+        async function renderCalendar() { const date = calendarState.date; const year = date.getFullYear(); const month = date.getMonth(); const lang = state.profile?.language || 'ar'; ui.calendarHeader.textContent = date.toLocaleDateString(`${lang}-EG`, { month: 'long', year: 'numeric' }); ui.calendarGrid.innerHTML = ''; const daysOfWeek = lang === 'ar' ? ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'] : ['S', 'M', 'T', 'W', 'T', 'F', 'S']; daysOfWeek.forEach(day => { ui.calendarGrid.innerHTML += `<div class="font-bold text-gray-500">${day}</div>`; }); await fetchDaysWithDataForMonth(year, month); const firstDayOfMonth = new Date(year, month, 1).getDay(); const daysInMonth = new Date(year, month + 1, 0).getDate(); for (let i = 0; i < firstDayOfMonth; i++) { ui.calendarGrid.innerHTML += `<div></div>`; } for (let day = 1; day <= daysInMonth; day++) { const dayEl = document.createElement('div'); const dateString = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`; dayEl.textContent = day; dayEl.dataset.date = dateString; dayEl.className = 'p-2 cursor-pointer rounded-full calendar-day'; if (dateString === getTodaysDateString()) { dayEl.classList.add('bg-emerald-500', 'text-white'); } if (calendarState.daysWithData.has(dateString)) { dayEl.classList.add('has-data'); } ui.calendarGrid.appendChild(dayEl); } }
+        async function fetchDaysWithDataForMonth(year, month) { if(!userId) return; const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`; const nextMonth = new Date(year, month + 1, 1); const monthEnd = new Date(nextMonth.getTime() - 1).toISOString().split('T')[0]; const q = query( collection(db, `artifacts/${appId}/users/${userId}/calorie-tracker`), where(documentId(), '>=', monthStart), where(documentId(), '<=', monthEnd) ); const querySnapshot = await getDocs(q); calendarState.daysWithData.clear(); querySnapshot.forEach((doc) => { calendarState.daysWithData.add(doc.id); }); }
+        function deleteMealItem(mealType, index) { state.meals[mealType].splice(index, 1); render(); saveData(); }
+        function handleCameraAdd(e) { e.preventDefault(); const mealType = document.getElementById('camera-meal-type').value; const name = document.getElementById('ai-food-name').value; const calories = parseInt(document.getElementById('ai-calories').value); if (name && !isNaN(calories) && calories >= 0) { state.meals[mealType].push({ name, calories }); render(); saveData(); closeModal(ui.cameraModal); } }
+        function openModal(modal, mealType, instant = false) {
+            modal.classList.remove('hidden');
+            if (instant) {
+                modal.classList.remove('closed', 'open');
+                modal.querySelector('.modal-content').classList.remove('closed', 'open');
+                return;
+            }
+            modal.querySelector('form')?.reset();
+            if (modal === ui.cameraModal) { document.getElementById('camera-meal-type').value = mealType; resetCameraModal(); }
+            modal.classList.remove('closed'); modal.classList.add('open');
+            modal.querySelector('.modal-content').classList.remove('closed'); modal.querySelector('.modal-content').classList.add('open');
+        }
+        function closeModal(modal) {
+            modal.classList.remove('open'); modal.classList.add('closed');
+            modal.querySelector('.modal-content').classList.remove('open'); modal.querySelector('.modal-content').classList.add('closed');
+            setTimeout(() => { modal.classList.add('hidden'); }, 300);
+        }
+        function resetCameraModal() { ui.imagePreviewContainer.classList.add('hidden'); ui.imagePreview.src = ''; ui.loader.classList.add('hidden'); ui.aiResult.classList.add('hidden'); ui.addFromCameraBtn.disabled = true; ui.cameraOptions.classList.remove('hidden'); }
+        async function handleImageSelection(event) { const file = event.target.files[0]; if (!file) return; resetCameraModal(); ui.cameraOptions.classList.add('hidden'); ui.imagePreview.src = URL.createObjectURL(file); ui.imagePreviewContainer.classList.remove('hidden'); ui.loader.classList.remove('hidden'); try { const base64Data = await fileToBase64(file); await estimateCalories(base64Data); } catch (error) { console.error('Error processing image:', error); ui.loader.classList.add('hidden'); alert(translations[state.profile.language || 'ar'].imageProcessingError); } }
+        function fileToBase64(file) { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.readAsDataURL(file); reader.onload = () => resolve(reader.result.split(',')[1]); reader.onerror = error => reject(error); }); }
+        async function estimateCalories(base64ImageData) { const apiKey = ""; const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`; const lang = state.profile?.language || 'ar'; const systemPrompt = `You are a nutrition expert. Analyze the food image, identify the dish, and estimate its calories. Respond ONLY with a valid JSON: {"name": "food name in ${lang === 'ar' ? 'Arabic' : 'English'}", "calories": number}. Example: {"name": "${lang === 'ar' ? 'طبق شوفان بالفواكه' : 'Oatmeal with Fruits'}", "calories": 450}. If unsure, use {"name": "${lang === 'ar' ? 'طعام غير معروف' : 'Unknown food'}", "calories": 0}.`; const payload = { contents: [ { parts: [ { text: systemPrompt }, { inlineData: { mimeType: "image/jpeg", data: base64ImageData } } ] } ], }; try { const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); if (!response.ok) throw new Error(`API error: ${response.statusText}`); const result = await response.json(); const textResponse = result.candidates[0].content.parts[0].text; const jsonResponse = JSON.parse(textResponse); ui.loader.classList.add('hidden'); ui.aiResult.classList.remove('hidden'); document.getElementById('ai-food-name').value = jsonResponse.name; document.getElementById('ai-calories').value = jsonResponse.calories; ui.addFromCameraBtn.disabled = false; } catch (error) { console.error("Error calling Gemini API: ", error); ui.loader.classList.add('hidden'); alert(translations[lang].estimationError); } }
+        function showToast(message) { ui.toast.textContent = message; ui.toast.classList.remove('opacity-0', 'translate-y-16'); setTimeout(() => { ui.toast.classList.add('opacity-0', 'translate-y-16'); }, 3000); }
+        function exportTodayAsText() { const lang = state.profile.language || 'ar'; const totalCalories = Object.values(state.meals).flat().reduce((sum, item) => sum + item.calories, 0); if (totalCalories === 0) { alert(translations[lang].noMealsToExport); return; } const date = new Date(state.selectedDate + 'T00:00:00').toLocaleDateString(`${lang}-EG`, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }); let textContent = `${translations[lang].dailyReportTitle} ${date}\n====================================\n\n`; textContent += `${translations[lang].goal}: ${state.dailyGoal} | ${translations[lang].total}: ${totalCalories} ${translations[lang].caloriesUnit}\n\n`; for (const mealType in state.meals) { if(state.meals[mealType].length > 0) { const mealTypeName = translations[lang][mealType]; textContent += `--- ${mealTypeName} ---\n`; state.meals[mealType].forEach(item => { textContent += `- ${item.name}: ${item.calories} ${translations[lang].caloriesUnitShort}\n`; }); textContent += "\n"; } } try { navigator.clipboard.writeText(textContent); showToast(translations[lang].copySuccess); } catch (err) { alert(translations[lang].copyFail); } closeModal(ui.exportModal); }
+        async function fetchCurrentMonthData() { if (!userId) return []; const date = new Date(state.selectedDate); const year = date.getFullYear(); const month = date.getMonth(); const monthStart = `${year}-${String(month + 1).padStart(2, '0')}-01`; const nextMonth = new Date(year, month + 1, 1); const monthEnd = new Date(nextMonth.getTime() - 1).toISOString().split('T')[0]; const q = query( collection(db, `artifacts/${appId}/users/${userId}/calorie-tracker`), where(documentId(), '>=', monthStart), where(documentId(), '<=', monthEnd) ); const querySnapshot = await getDocs(q); const docs = []; querySnapshot.forEach(doc => docs.push({ id: doc.id, data: doc.data() })); docs.sort((a, b) => a.id.localeCompare(b.id)); return docs; }
+        async function exportAsText() { const lang = state.profile.language || 'ar'; const monthlyData = await fetchCurrentMonthData(); if (monthlyData.length === 0) { alert(translations[lang].noDataToExportMonth); return; } const monthName = new Date(state.selectedDate).toLocaleDateString(`${lang}-EG`, { month: 'long', year: 'numeric' }); let textContent = `${translations[lang].monthlyReportTitle} ${monthName}\n====================================\n\n`; monthlyData.forEach(doc => { const date = new Date(doc.id + 'T00:00:00').toLocaleDateString(`${lang}-EG`, { weekday: 'long', day: 'numeric' }); const { meals, dailyGoal } = doc.data; const totalCalories = Object.values(meals).flat().reduce((sum, item) => sum + item.calories, 0); textContent += `--- ${date} ---\n`; textContent += `${translations[lang].goal}: ${dailyGoal} | ${translations[lang].total}: ${totalCalories} ${translations[lang].caloriesUnit}\n`; for (const mealType in meals) { if(meals[mealType].length > 0) { const mealTypeName = translations[lang][mealType]; textContent += `  - ${mealTypeName}:\n`; meals[mealType].forEach(item => { textContent += `    - ${item.name}: ${item.calories} ${translations[lang].caloriesUnitShort}\n`; }); } } textContent += "\n"; }); try { await navigator.clipboard.writeText(textContent); showToast(translations[lang].copySuccess); } catch (err) { alert(translations[lang].copyFail); } closeModal(ui.exportModal); }
+        async function exportAsICS() { const lang = state.profile.language || 'ar'; const monthlyData = await fetchCurrentMonthData(); if (monthlyData.length === 0) { alert(translations[lang].noDataToExportMonth); return; } let icsContent = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SmartCalorieTracker//EN']; monthlyData.forEach(doc => { const date = doc.id.replace(/-/g, ''); const { meals, dailyGoal } = doc.data; const totalCalories = Object.values(meals).flat().reduce((sum, item) => sum + item.calories, 0); let description = `${translations[lang].dailyGoalLabel} ${dailyGoal} ${translations[lang].caloriesUnitShort}\\n${translations[lang].totalConsumed}: ${totalCalories} ${translations[lang].caloriesUnitShort}\\n\\n`; for (const mealType in meals) { if (meals[mealType].length > 0) { const mealTypeName = translations[lang][mealType]; description += `${mealTypeName}:\\n`; meals[mealType].forEach(item => { description += `  - ${item.name}: ${item.calories} ${translations[lang].caloriesUnitShort}\\n`; }); } } icsContent.push('BEGIN:VEVENT', `UID:${date}@smartcalories.com`, `DTSTAMP:${date}T000000Z`, `DTSTART;VALUE=DATE:${date}`, `SUMMARY:${translations[lang].caloriesSummary}: ${totalCalories} ${translations[lang].caloriesUnitShort}`, `DESCRIPTION:${description}`, 'END:VEVENT'); }); icsContent.push('END:VCALENDAR'); const blob = new Blob([icsContent.join('\r\n')], { type: 'text/calendar;charset=utf-8' }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `calorie_report_${state.selectedDate.substring(0, 7)}.ics`; document.body.appendChild(link); link.click(); document.body.removeChild(link); closeModal(ui.exportModal); }
+        async function exportAsImage() { const lang = state.profile.language || 'ar'; const monthlyData = await fetchCurrentMonthData(); if (monthlyData.length === 0) { alert(translations[lang].noDataToExportMonth); return; } const canvas = ui.exportCanvas, ctx = canvas.getContext('2d'), cellHeight = 25, headerHeight = 80, padding = 20; const totalHeight = headerHeight + (monthlyData.length * cellHeight) + padding; canvas.width = 500; canvas.height = totalHeight; ctx.direction = 'rtl'; ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#0f766e'; ctx.textAlign = 'center'; ctx.font = 'bold 24px Cairo'; const monthName = new Date(state.selectedDate).toLocaleDateString(`${lang}-EG`, { month: 'long', year: 'numeric' }); ctx.fillText(`${translations[lang].monthlyReportTitle} - ${monthName}`, canvas.width / 2, 50); ctx.font = 'bold 16px Cairo'; ctx.fillStyle = '#333'; let y = headerHeight; ctx.textAlign = lang === 'ar' ? 'right' : 'left'; ctx.fillText(translations[lang].day, lang === 'ar' ? canvas.width - padding : padding, y); ctx.textAlign = 'center'; ctx.fillText(translations[lang].totalVsGoal, canvas.width / 2, y); ctx.textAlign = lang === 'ar' ? 'left' : 'right'; ctx.fillText(translations[lang].status, lang === 'ar' ? padding : canvas.width - padding, y); ctx.font = '14px Cairo'; monthlyData.forEach(doc => { y += cellHeight; const date = new Date(doc.id + 'T00:00:00').toLocaleDateString(`${lang}-EG`, { weekday: 'short', day: '2-digit' }); const { meals, dailyGoal } = doc.data; const totalCalories = Object.values(meals).flat().reduce((sum, item) => sum + item.calories, 0); const status = totalCalories <= dailyGoal ? '✅' : '⚠️'; const statusColor = totalCalories <= dailyGoal ? '#10b981' : '#f59e0b'; ctx.fillStyle = '#555'; ctx.textAlign = lang === 'ar' ? 'right' : 'left'; ctx.fillText(date, lang === 'ar' ? canvas.width - padding : padding, y); ctx.textAlign = 'center'; ctx.fillText(`${totalCalories} / ${dailyGoal}`, canvas.width / 2, y); ctx.fillStyle = statusColor; ctx.textAlign = lang === 'ar' ? 'left' : 'right'; ctx.fillText(status, lang === 'ar' ? padding : canvas.width - padding, y); }); const link = document.createElement('a'); link.download = `calorie_report_${state.selectedDate.substring(0, 7)}.png`; link.href = canvas.toDataURL('image/png'); link.click(); closeModal(ui.exportModal); }
+        
+        function setupPWA() {
+            const manifest = {
+              short_name: "سعراتي",
+              name: "متتبع السعرات الحرارية الذكي",
+              icons: [ { src: "https://placehold.co/192x192/10b981/ffffff?text=Icon", type: "image/png", sizes: "192x192", purpose: "any maskable" }, { src: "https://placehold.co/512x512/10b981/ffffff?text=Icon", type: "image/png", sizes: "512x512", purpose: "any maskable" } ],
+              start_url: window.location.pathname, display: "standalone", theme_color: "#10b981", background_color: "#f0fdfa", scope: "."
+            };
+            const manifestBlob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+            const manifestURL = URL.createObjectURL(manifestBlob);
+            document.querySelector('#manifest-link').setAttribute('href', manifestURL);
+
+            if ('serviceWorker' in navigator) {
+                const swCode = `
+                    const CACHE_NAME = 'calorie-tracker-cache-v1';
+                    const urlsToCache = [
+                        '${window.location.pathname}', 
+                        'https://cdn.tailwindcss.com',
+                        'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap',
+                        'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
+                    ];
+                    self.addEventListener('install', event => {
+                        self.skipWaiting();
+                        event.waitUntil(
+                            caches.open(CACHE_NAME).then(cache => {
+                                console.log('Opened cache');
+                                return cache.addAll(urlsToCache).catch(err => console.log('Cache addAll error:', err));
+                            })
+                        );
+                    });
+                    self.addEventListener('fetch', event => {
+                        if (event.request.method !== 'GET' || event.request.url.includes('firestore.googleapis.com') || event.request.url.includes('firebaseapp.com')) {
+                            return; // Bypass non-GET requests and Firestore/Auth requests
+                        }
+                        event.respondWith(
+                            caches.match(event.request).then(response => {
+                                return response || fetch(event.request);
+                            })
+                        );
+                    });
+                     self.addEventListener('activate', event => {
+                        const cacheWhitelist = [CACHE_NAME];
+                        event.waitUntil(
+                            caches.keys().then(cacheNames => {
+                                return Promise.all(
+                                    cacheNames.map(cacheName => {
+                                        if (cacheWhitelist.indexOf(cacheName) === -1) {
+                                            return caches.delete(cacheName);
+                                        }
+                                    })
+                                );
+                            })
+                        );
+                    });
+                `;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                const swURL = URL.createObjectURL(swBlob);
+                window.addEventListener('load', () => {
+                     navigator.serviceWorker.register(swURL)
+                        .then(reg => console.log('ServiceWorker registration successful.', reg))
+                        .catch(err => console.log('ServiceWorker registration failed: ', err));
+                });
+            }
+        }
+        
+        setupEventListeners();
+        setupPWA();
+
+        const ar = {
+            welcomeTitle: "مرحباً بك!", welcomeSubtitle: "لنقم بإعداد ملفك الشخصي لتقدير احتياجك اليومي.", namePlaceholder: "الاسم", agePlaceholder: "العمر",
+            selectGender: "اختر الجنس", male: "ذكر", female: "أنثى", heightPlaceholder: "الطول (سم)", weightPlaceholder: "الوزن (كغ)", getStarted: "لنبدأ!",
+            mainTitle: "متتبع السعرات الحرارية الذكي", mainSubtitle: "راقب نظامك الغذائي بسهولة ودقة", dailySummary: "ملخص يوم:", dailyGoalLabel: "هدفي اليومي:",
+            setBtn: "تحديد", caloriesSummary: "ملخص السعرات", goal: "الهدف:", remaining: "المتبقي:", viewHistory: "عرض السجل اليومي", exportData: "تصدير البيانات",
+            searchMeals: "بحث في الوجبات", searchMealsTitle: "البحث في الوجبات السابقة", searchPlaceholder: "اكتب اسم وجبة للبحث...", typeToSearch: "ابدأ بالكتابة للبحث في آخر 90 يومًا.",
+            searching: "جاري البحث...", noResultsFound: "لم يتم العثور على نتائج.", searchError: "حدث خطأ أثناء البحث.",
+            breakfast: "🍳 الفطور", lunch: "🥗 الغداء", dinner: "🍲 العشاء", snacks: "🍎 سناك", total: "المجموع:", caloriesUnit: "سعرة حرارية", caloriesUnitShort: "سعرة",
+            addWithImage: "إضافة بالصورة", addMealImageTitle: "إضافة وجبة بالصورة", chooseAddMethod: "اختر طريقة الإضافة:", capturePhoto: "التقاط صورة بالكاميرا",
+            uploadPhoto: "رفع صورة من الجهاز", analyzing: "جاري تحليل الصورة...", estimatedMealName: "اسم الوجبة المقدر:", estimatedCalories: "السعرات الحرارية المقدرة:",
+            cancelBtn: "إلغاء", addMealBtn: "إضافة الوجبة", closeBtn: "إغلاق", exportOptions: "خيارات التصدير", todayReport: "تقرير اليوم الحالي",
+            copyTodayMeals: "نسخ وجبات اليوم", monthReport: "تقرير الشهر الحالي", copyMonthReport: "نسخ التقرير كنص", saveToCalendar: "حفظ في التقويم (ICS)",
+            downloadAsImage: "تحميل كصورة", settings: "الإعدادات", language: "اللغة", deleteAccount: "حذف الحساب", confirmDeleteTitle: "تأكيد الحذف",
+            confirmDeleteMsg: "هل أنت متأكد؟ سيتم حذف جميع بياناتك نهائياً ولا يمكن التراجع عن هذا الإجراء.", deleteBtn: "حذف",
+            copySuccess: "تم نسخ التقرير بنجاح!", copyFail: "فشل نسخ النص.", noMealsToExport: "لا توجد وجبات مسجلة لهذا اليوم لتصديرها.",
+            noDataToExportMonth: "لا توجد بيانات لتصديرها في هذا الشهر.", dailyReportTitle: "تقرير وجبات يوم", totalConsumed: "الإجمالي المستهلك",
+            monthlyReportTitle: "تقرير السعرات الحرارية لشهر", day: "اليوم", totalVsGoal: "الإجمالي / الهدف", status: "الحالة",
+            imageProcessingError: "حدث خطأ أثناء معالجة الصورة.", estimationError: "فشل في تقدير السعرات. يرجى المحاولة مرة أخرى.",
+            deleteSuccess: "تم حذف الحساب وجميع البيانات بنجاح.", deleteError: "حدث خطأ أثناء حذف الحساب."
+        };
+        const en = {
+            welcomeTitle: "Welcome!", welcomeSubtitle: "Let's set up your profile to estimate your daily needs.", namePlaceholder: "Name", agePlaceholder: "Age",
+            selectGender: "Select Gender", male: "Male", female: "Female", heightPlaceholder: "Height (cm)", weightPlaceholder: "Weight (kg)", getStarted: "Let's Start!",
+            mainTitle: "Smart Calorie Tracker", mainSubtitle: "Track your diet with ease and precision", dailySummary: "Daily Summary for:", dailyGoalLabel: "My Daily Goal:",
+            setBtn: "Set", caloriesSummary: "Calories Summary", goal: "Goal:", remaining: "Remaining:", viewHistory: "View Daily Log", exportData: "Export Data",
+            searchMeals: "Search Meals", searchMealsTitle: "Search Previous Meals", searchPlaceholder: "Type a meal name to search...", typeToSearch: "Start typing to search the last 90 days.",
+            searching: "Searching...", noResultsFound: "No results found.", searchError: "An error occurred while searching.",
+            breakfast: "🍳 Breakfast", lunch: "🥗 Lunch", dinner: "🍲 Dinner", snacks: "🍎 Snacks", total: "Total:", caloriesUnit: "calories", caloriesUnitShort: "kcal",
+            addWithImage: "Add with Image", addMealImageTitle: "Add Meal by Image", chooseAddMethod: "Choose method:", capturePhoto: "Capture with Camera",
+            uploadPhoto: "Upload from Device", analyzing: "Analyzing image...", estimatedMealName: "Estimated Meal Name:", estimatedCalories: "Estimated Calories:",
+            cancelBtn: "Cancel", addMealBtn: "Add Meal", closeBtn: "Close", exportOptions: "Export Options", todayReport: "Today's Report",
+            copyTodayMeals: "Copy Today's Meals", monthReport: "Current Month's Report", copyMonthReport: "Copy Report as Text", saveToCalendar: "Save to Calendar (ICS)",
+            downloadAsImage: "Download as Image", settings: "Settings", language: "Language", deleteAccount: "Delete Account", confirmDeleteTitle: "Confirm Deletion",
+            confirmDeleteMsg: "Are you sure? All your data will be permanently deleted. This action cannot be undone.", deleteBtn: "Delete",
+            copySuccess: "Report copied successfully!", copyFail: "Failed to copy text.", noMealsToExport: "No meals recorded for today to export.",
+            noDataToExportMonth: "No data to export for this month.", dailyReportTitle: "Meal Report for", totalConsumed: "Total Consumed",
+            monthlyReportTitle: "Calorie Report for", day: "Day", totalVsGoal: "Total / Goal", status: "Status",
+            imageProcessingError: "An error occurred while processing the image.", estimationError: "Failed to estimate calories. Please try again.",
+            deleteSuccess: "Account and all data deleted successfully.", deleteError: "An error occurred while deleting the account."
+        };
+        translations['ar'] = ar;
+        translations['en'] = en;
+    </script>
+</body>
+</html>
+
